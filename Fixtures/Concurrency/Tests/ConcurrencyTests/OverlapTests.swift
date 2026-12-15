@@ -3,8 +3,9 @@ import Foundation
 import TestCoverageAttribution
 import Testing
 
-/// Not serialized: the gates make its two tests run at the same time, with `second()` starting
-/// first and ending last.
+/// Not serialized: each test waits for the other, which the trait's queue makes wait in turn, so
+/// they only finish once it lets the one waiting run alongside: they then run at the same time,
+/// with `second()` starting first and ending last.
 @Suite(.coverageAttribution)
 struct OverlapTests {
     private static let secondStarted = Gate()
@@ -26,8 +27,8 @@ struct OverlapTests {
     }
 }
 
-/// Opens once. `wait()` returns when it has, or after 10 seconds, so tests that don't run in
-/// parallel finish anyway.
+/// Opens once. `wait()` returns `true` when it has, or `false` after `timeout`, so tests that don't
+/// run in parallel finish anyway. The default outlasts the trait queue's patience.
 final class Gate: @unchecked Sendable {
     private let lock = NSLock()
     private var isOpen = false
@@ -36,10 +37,12 @@ final class Gate: @unchecked Sendable {
         lock.withLock { isOpen = true }
     }
 
-    func wait() async {
-        let deadline = ContinuousClock.now + .seconds(10)
+    @discardableResult
+    func wait(timeout: Duration = .seconds(60)) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
         while !lock.withLock({ isOpen }), ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(10))
         }
+        return lock.withLock { isOpen }
     }
 }

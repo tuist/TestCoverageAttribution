@@ -8,8 +8,11 @@ import Testing
 /// tests the skip list names, by cancelling them before they run, unless they're marked
 /// `.unskippable` (``SkippabilityTrait``).
 ///
-/// The trait has to be added to every suite, and Swift Testing runs tests in parallel within a
-/// process by default, which leaves overlapping tests without evidence.
+/// The trait has to be added to every suite. Swift Testing runs tests in parallel within a process
+/// by default, and tests that overlap get no evidence, so while the process records attribution
+/// the trait runs the test cases it scopes one at a time, in the order they start. Without
+/// recording it changes nothing about how tests run. Tests without the trait still run alongside
+/// a scoped one, and the code they run is attributed to it as well.
 public struct CoverageAttributionTrait: TestTrait, SuiteTrait, TestScoping {
     /// Whether a scope is already open around the running test case: a test in a suite nested in
     /// another that has the trait gets it once from each, and two scopes would mark it overlapped.
@@ -48,10 +51,22 @@ public struct CoverageAttributionTrait: TestTrait, SuiteTrait, TestScoping {
                     try Test.cancel("Listed in TEST_COVERAGE_ATTRIBUTION_SKIP_FILE", sourceLocation: test.sourceLocation)
                 #endif
             }
-            test_coverage_attribution_scope_begin(module, suite, name)
-            defer { test_coverage_attribution_scope_end(module, suite, name) }
-            try await Self.$isInScope.withValue(true) {
-                try await function()
+            // Queued after cancelling, so a listed test doesn't wait for its turn to be skipped.
+            let holdsQueue = test_coverage_attribution_is_recording() ? await ScopeQueue.shared.enter() : false
+            do {
+                test_coverage_attribution_scope_begin(module, suite, name)
+                defer { test_coverage_attribution_scope_end(module, suite, name) }
+                try await Self.$isInScope.withValue(true) {
+                    try await function()
+                }
+            } catch {
+                if holdsQueue {
+                    await ScopeQueue.shared.leave()
+                }
+                throw error
+            }
+            if holdsQueue {
+                await ScopeQueue.shared.leave()
             }
         #else
             try await function()
@@ -63,5 +78,66 @@ extension Trait where Self == CoverageAttributionTrait {
     /// See ``CoverageAttributionTrait``.
     public static var coverageAttribution: Self {
         Self()
+    }
+}
+
+/// Lets one scoped test case run at a time, first come, first served, without blocking a thread.
+///
+/// It can't tell a test that's slow from one waiting for another scoped test to do something,
+/// which would never happen behind it. So once the test case first in line has waited
+/// ``patience`` for the one running, it runs too, without the queue, and the next in line starts
+/// waiting: such tests are slowed down and lose their evidence, as overlapping tests, instead of
+/// hanging the run, and a test that runs longer than ``patience`` lets one more in each time.
+private actor ScopeQueue {
+    static let shared = ScopeQueue()
+
+    static let patience = Duration.seconds(30)
+
+    private var isHeld = false
+    private var waiting: [(id: UInt64, continuation: CheckedContinuation<Bool, Never>)] = []
+    private var nextID: UInt64 = 0
+    /// Lets the first in line past once it has waited ``patience``.
+    private var timer: Task<Void, Never>?
+
+    /// Waits for the caller's turn, and returns whether it holds the queue, which it then has to
+    /// `leave()`, or ran out of patience.
+    func enter() async -> Bool {
+        guard isHeld else {
+            isHeld = true
+            return true
+        }
+        let id = nextID
+        nextID += 1
+        return await withCheckedContinuation { continuation in
+            waiting.append((id, continuation))
+            if waiting.count == 1 {
+                startTimer()
+            }
+        }
+    }
+
+    func leave() {
+        guard !waiting.isEmpty else {
+            isHeld = false
+            timer?.cancel()
+            return
+        }
+        waiting.removeFirst().continuation.resume(returning: true)
+        startTimer()
+    }
+
+    private func startTimer() {
+        timer?.cancel()
+        guard let id = waiting.first?.id else { return }
+        timer = Task {
+            guard (try? await Task.sleep(for: Self.patience)) != nil else { return }
+            runOutOfPatience(id)
+        }
+    }
+
+    private func runOutOfPatience(_ id: UInt64) {
+        guard waiting.first?.id == id else { return }
+        waiting.removeFirst().continuation.resume(returning: false)
+        startTimer()
     }
 }
