@@ -405,12 +405,23 @@ static const scope_functions *owner(void) {
     return process_owner();
 }
 
+// PROTOTYPE: prints each scope as it opens and closes, to show where and when they arrive.
+static void trace(const char *event, const char *module, const char *suite, const char *name) {
+    if (!getenv("TEST_COVERAGE_ATTRIBUTION_TRACE")) return;
+    uint64_t thread = 0;
+    pthread_threadid_np(NULL, &thread);
+    fprintf(stderr, "[tca] %s pid=%d thread=%llu %s/%s/%s\n", event, getpid(), (unsigned long long)thread, module, suite,
+            name);
+}
+
 void test_coverage_attribution_scope_begin(const char *module, const char *suite, const char *name) {
+    trace("begin", module, suite, name);
     const scope_functions *functions = owner();
     if (functions) functions->begin(module, suite, name);
 }
 
 void test_coverage_attribution_scope_end(const char *module, const char *suite, const char *name) {
+    trace("end", module, suite, name);
     const scope_functions *functions = owner();
     if (functions) functions->end(module, suite, name);
 }
@@ -700,6 +711,71 @@ static void register_observer(void) {
 }
 #pragma clang diagnostic pop
 
+// PROTOTYPE: adds the `.coverageAttribution` trait to every Swift Testing test without the user
+// writing it. Swift Testing discovers tests from `__swift5_tests` records (Documentation/ABI/
+// TestContent.md), each with an accessor that writes the test's generator, an `async` closure that
+// returns the `Test`. Before discovery runs, each `test` record's accessor is replaced by one that
+// calls the original and wraps the generator so the test it returns carries the trait
+// (test_coverage_attribution_wrap_generator(), in the Swift target). The trait then does what it
+// does when written by hand: scopes and the skip list.
+typedef bool (*swt_accessor)(void *out, const void *type, const void *hint, uintptr_t reserved);
+typedef struct {
+    uint32_t kind;
+    uint32_t reserved1;
+    swt_accessor accessor;
+    uintptr_t context;
+    uintptr_t reserved2;
+} swt_record;
+enum { kTestContentKind = 0x74657374 /* 'test' */, kWrappedMarker = 0x74636177 /* 'tcaw' */ };
+
+extern void test_coverage_attribution_wrap_generator(void *generator) __attribute__((weak_import));
+
+static swt_accessor original_accessors[4096];
+static unsigned wrapped_count;
+static pthread_mutex_t inject_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static bool call_original_accessor(unsigned i, void *out, const void *type, const void *hint, uintptr_t reserved) {
+    bool stored = original_accessors[i](out, type, hint, reserved);
+    if (stored) test_coverage_attribution_wrap_generator(out);
+    return stored;
+}
+
+#include "Trampolines.h"
+
+static void inject_trait(const struct mach_header *mh, intptr_t slide) {
+    (void)slide;
+    unsigned long size = 0;
+    uint8_t *start = getsectiondata((const struct mach_header_64 *)mh, "__DATA_CONST", "__swift5_tests", &size);
+    if (!start || size < sizeof(swt_record)) return;
+    swt_record *records_start = (swt_record *)start;
+    size_t count = size / sizeof(swt_record);
+    uintptr_t page = (uintptr_t)getpagesize();
+    uintptr_t first = (uintptr_t)start & ~(page - 1);
+    size_t length = ((uintptr_t)start + size - first + page - 1) & ~(page - 1);
+    pthread_mutex_lock(&inject_lock);
+    // __DATA_CONST is read-only once dyld has bound it; it's made writable only while patching.
+    if (mprotect((void *)first, length, PROT_READ | PROT_WRITE) == 0) {
+        for (size_t i = 0; i < count && wrapped_count < kTrampolineCount; i++) {
+            swt_record *record = &records_start[i];
+            // The marker keeps a second copy of the observer in the process from wrapping twice.
+            if (record->kind != kTestContentKind || !record->accessor || record->reserved1 == kWrappedMarker) continue;
+            original_accessors[wrapped_count] = record->accessor;
+            record->accessor = trampolines[wrapped_count];
+            record->reserved1 = kWrappedMarker;
+            wrapped_count++;
+        }
+        mprotect((void *)first, length, PROT_READ);
+    }
+    pthread_mutex_unlock(&inject_lock);
+}
+
+static void start_injecting(void) {
+    if (!test_coverage_attribution_wrap_generator) return;
+    if (!getenv("TEST_COVERAGE_ATTRIBUTION_DIR") && !getenv("TEST_COVERAGE_ATTRIBUTION_SKIP_FILE")) return;
+    // Called for every image already loaded, then for each one loaded later.
+    _dyld_register_func_for_add_image(inject_trait);
+}
+
 // A test bundle loads after XCTest, so its classes are hooked before XCTest asks them for their
 // tests. In a process that loads XCTest later, the main queue runs once it is up.
 static void start_skipping(void) {
@@ -715,6 +791,7 @@ static void start_skipping(void) {
 }
 
 __attribute__((constructor)) static void test_coverage_attribution_init(void) {
+    start_injecting();
     start_skipping();
     const char *dir = getenv("TEST_COVERAGE_ATTRIBUTION_DIR");
     if (!dir || !*dir || process_owner()) return;
