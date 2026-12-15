@@ -3,10 +3,11 @@ import Foundation
 import TestCoverageAttribution
 import Testing
 
-/// Not serialized: a parameterized test, a plain one, an unskippable one and one in a nested suite
-/// that has the trait again each check whether another of them runs at the same time. While the
-/// process records none may, since the trait runs them one at a time; without recording they wait
-/// for two to run at once, as Swift Testing runs them in parallel.
+/// Not serialized: a parameterized test, a plain one, an unskippable one, one in a nested suite
+/// that has the trait again and two in another suite with the trait each check whether another of
+/// them runs at the same time. While the process records none may, since the trait runs suites and
+/// their tests one at a time; without recording they wait for two to run at once, as Swift Testing
+/// runs them in parallel.
 @Suite(.coverageAttribution)
 struct SerializationTests {
     static let running = RunningTests()
@@ -35,6 +36,19 @@ struct SerializationTests {
     }
 }
 
+@Suite(.coverageAttribution)
+struct OtherSerializationTests {
+    @Test func otherFirst() async throws {
+        #expect(Steps.second() == 2)
+        try await SerializationTests.running.check()
+    }
+
+    @Test func otherSecond() async throws {
+        #expect(Steps.third() == 3)
+        try await SerializationTests.running.check()
+    }
+}
+
 /// Counts the tests that are in `check()` at once.
 final class RunningTests: @unchecked Sendable {
     private let lock = NSLock()
@@ -51,8 +65,9 @@ final class RunningTests: @unchecked Sendable {
         defer { lock.withLock { count -= 1 } }
         if isRecording {
             #expect(atOnce == 1)
-            // Long enough for the others to start, if they could.
-            try await Task.sleep(for: .milliseconds(100))
+            // Long enough for the others to start, if they could, and for a test that waited for
+            // the others after it started to report a longer duration than it ran.
+            try await Task.sleep(for: .milliseconds(200))
             #expect(lock.withLock { count } == 1)
         } else {
             let deadline = ContinuousClock.now + .seconds(10)
