@@ -51,22 +51,18 @@ public struct CoverageAttributionTrait: TestTrait, SuiteTrait, TestScoping {
                     try Test.cancel("Listed in TEST_COVERAGE_ATTRIBUTION_SKIP_FILE", sourceLocation: test.sourceLocation)
                 #endif
             }
-            // Queued after cancelling, so a listed test doesn't wait for its turn to be skipped.
-            let holdsQueue = test_coverage_attribution_is_recording() ? await ScopeQueue.shared.enter() : false
-            do {
+            @Sendable func scoped() async throws {
                 test_coverage_attribution_scope_begin(module, suite, name)
                 defer { test_coverage_attribution_scope_end(module, suite, name) }
                 try await Self.$isInScope.withValue(true) {
                     try await function()
                 }
-            } catch {
-                if holdsQueue {
-                    await ScopeQueue.shared.leave()
-                }
-                throw error
             }
-            if holdsQueue {
-                await ScopeQueue.shared.leave()
+            // Queued after cancelling, so a listed test doesn't wait for its turn to be skipped.
+            if test_coverage_attribution_is_recording() {
+                try await scopeQueue.run { try await scoped() }
+            } else {
+                try await scoped()
             }
         #else
             try await function()
@@ -81,63 +77,42 @@ extension Trait where Self == CoverageAttributionTrait {
     }
 }
 
-/// Lets one scoped test case run at a time, first come, first served, without blocking a thread.
+/// The queue the trait runs scoped test cases through while recording.
+private let scopeQueue = ScopeQueue<Void>()
+
+/// Runs one scoped test case at a time, in the order they arrive, without blocking a thread. It
+/// works like the queue Swift Testing runs test cases through when parallelization is off or
+/// `SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH` limits it, with a width of 1:
 ///
-/// It can't tell a test that's slow from one waiting for another scoped test to do something,
-/// which would never happen behind it. So once the test case first in line has waited
-/// ``patience`` for the one running, it runs too, without the queue, and the next in line starts
-/// waiting: such tests are slowed down and lose their evidence, as overlapping tests, instead of
-/// hanging the run, and a test that runs longer than ``patience`` lets one more in each time.
-private actor ScopeQueue {
-    static let shared = ScopeQueue()
+/// - It has no timeout of its own. A test case that waits for another scoped test case to do
+///   something waits forever behind it, as it would with parallelization off, until a time limit
+///   (`.timeLimit`, or `--maximum-test-time-limit`/`--default-test-time-limit`) cancels one of them.
+/// - Waiting ignores cancellation. A test case cancelled while it waits, such as by its time limit,
+///   stops once its turn comes, without running, as Swift Testing stops a test case it cancelled
+///   before it started.
+/// - Unlike Swift Testing's queue, it runs inside the test case: the time a test case waits counts
+///   toward its time limit and the duration Swift Testing reports for it.
+///
+/// The generic parameter is unused: as with Swift Testing's `Serializer`, it keeps two copies of
+/// the library in one process from defining the same Objective-C class.
+private actor ScopeQueue<T> {
+    private var isRunning = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
 
-    static let patience = Duration.seconds(30)
-
-    private var isHeld = false
-    private var waiting: [(id: UInt64, continuation: CheckedContinuation<Bool, Never>)] = []
-    private var nextID: UInt64 = 0
-    /// Lets the first in line past once it has waited ``patience``.
-    private var timer: Task<Void, Never>?
-
-    /// Waits for the caller's turn, and returns whether it holds the queue, which it then has to
-    /// `leave()`, or ran out of patience.
-    func enter() async -> Bool {
-        guard isHeld else {
-            isHeld = true
-            return true
+    func run(_ body: @Sendable () async throws -> Void) async throws {
+        if isRunning {
+            await withCheckedContinuation { waiting.append($0) }
         }
-        let id = nextID
-        nextID += 1
-        return await withCheckedContinuation { continuation in
-            waiting.append((id, continuation))
-            if waiting.count == 1 {
-                startTimer()
+        isRunning = true
+        defer {
+            // Hands the queue over while still running, so one arriving meanwhile waits its turn.
+            if waiting.isEmpty {
+                isRunning = false
+            } else {
+                waiting.removeFirst().resume()
             }
         }
-    }
-
-    func leave() {
-        guard !waiting.isEmpty else {
-            isHeld = false
-            timer?.cancel()
-            return
-        }
-        waiting.removeFirst().continuation.resume(returning: true)
-        startTimer()
-    }
-
-    private func startTimer() {
-        timer?.cancel()
-        guard let id = waiting.first?.id else { return }
-        timer = Task {
-            guard (try? await Task.sleep(for: Self.patience)) != nil else { return }
-            runOutOfPatience(id)
-        }
-    }
-
-    private func runOutOfPatience(_ id: UInt64) {
-        guard waiting.first?.id == id else { return }
-        waiting.removeFirst().continuation.resume(returning: false)
-        startTimer()
+        try Task.checkCancellation()
+        try await body()
     }
 }

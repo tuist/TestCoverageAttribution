@@ -243,8 +243,8 @@ static void write_record(uint8_t kind, uint8_t flags, const char *module, const 
 }
 
 // Swift Testing runs tests concurrently unless the scheme or the suite serializes them. The trait
-// runs the tests it scopes one at a time while recording, but it lets a test past one that holds
-// its queue too long, and other copies of the trait or direct calls don't queue at all. Scopes
+// runs the tests it scopes one at a time while recording, but tests without it and direct calls
+// don't queue. Scopes
 // that run at the same time share one snapshot, so each holds the others' work and misses its
 // own from before the last one ended: once a scope starts while another is active, every scope
 // that ends until none is active is marked overlapped, and whoever reads the records leaves it
