@@ -55,7 +55,11 @@ struct DiscountTests {
 }
 ```
 
-Swift Testing runs tests in parallel within a process by default, and the counters can't tell tests that run at the same time apart: their records are marked overlapped, and a reader should give them no evidence. A test gets evidence when no other test runs at the same time, as in a run with parallelization off; `.serialized` only orders a suite's own tests. Tests in suites without the trait run as usual and get none.
+Swift Testing runs tests in parallel within a process by default, and the counters can't tell tests that run at the same time apart: their records are marked overlapped, and a reader should give them no evidence. So while the process records, the trait runs the test cases it scopes one at a time, across every suite with the trait and in the order they start, without blocking a thread; parameterized tests wait once per argument. Runs that don't record, XCTest tests and suites without the trait keep running in parallel, so nothing needs to turn parallelization off.
+
+- **Tests without the trait** still run alongside a scoped test, and the code they run is attributed to it too: its evidence names more code than it ran, never less. Add the trait to every suite, or run the target serially, to avoid it.
+- **Tests that wait for each other.** A scoped test that waits for another scoped test to do something would wait forever behind it. Once the test first in line has waited 30 seconds for the running one, it runs alongside it and both are marked overlapped, so such tests are slowed down by 30 seconds and lose their evidence instead of hanging. A scoped test that runs longer than 30 seconds lets the next one in the same way.
+- **Listed tests** the skip list cancels don't wait for their turn.
 
 ## When it records
 
