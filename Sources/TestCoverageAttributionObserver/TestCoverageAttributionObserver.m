@@ -135,7 +135,7 @@ static void discover_images(void) {
         if (!data) continue;
         instrumented_image *img = &images[images_count];
         img->counters = (uint64_t *)cnts;
-        img->snapshot = malloc(size);
+        img->snapshot = calloc(1, size);
         img->counters_size = size;
         ok = img->snapshot
             && fprintf(f, "%u\t%lu\t%llu\t%llu\t%s\n", images_count, size, (unsigned long long)(uintptr_t)data,
@@ -186,21 +186,40 @@ static bool append_string(const char *s) {
     return append(&len, sizeof len) && append(s, len);
 }
 
+// Lists the image's counters that moved since its snapshot in scratch and scratch_deltas, and moves
+// the snapshot up to them, so it takes the place of a fresh one. Each counter is read once: a count
+// another thread adds after that read goes to the next record, not lost between diffing and
+// copying. Few counters move per scope, so whole blocks are compared with memcmp, which is fast
+// even in the unoptimized debug builds tests run, and only blocks that differ are walked.
+enum { kBlockWords = 64 };
+
+static uint32_t diff_and_advance(instrumented_image *img) {
+    size_t words = img->counters_size / sizeof(uint64_t);
+    volatile const uint64_t *c = img->counters;
+    uint64_t *s = img->snapshot;
+    uint32_t count = 0;
+    for (size_t block = 0; block < words; block += kBlockWords) {
+        size_t end = block + kBlockWords < words ? block + kBlockWords : words;
+        if (memcmp((const void *)(c + block), s + block, (end - block) * sizeof(uint64_t)) == 0) continue;
+        for (size_t w = block; w < end; w++) {
+            uint64_t value = c[w];
+            if (value == s[w]) continue;
+            scratch[count] = (uint32_t)w;
+            scratch_deltas[count++] = value - s[w];
+            s[w] = value;
+        }
+    }
+    return count;
+}
+
 // Record: u8 kind, u8 flags, u8 version, u8 zero, then the length-prefixed (u32) module, suite
 // and name, then u32 image count and per image u32 index, u32 count, count u32 counter indices
 // (the 8-byte counters that changed since the snapshot) and count u64 deltas (by how much).
 // The deltas are what tells which lines ran: a region's count is an expression over counters.
 // Images nothing touched are left out, and so is a gap in which nothing ran.
-static bool counters_changed(void) {
-    for (unsigned i = 0; i < images_count; i++) {
-        if (memcmp(images[i].counters, images[i].snapshot, images[i].counters_size) != 0) return true;
-    }
-    return false;
-}
-
+// Writing a record also moves the snapshot up to the counters it recorded, see diff_and_advance().
 static void write_record(uint8_t kind, uint8_t flags, const char *module, const char *suite, const char *name) {
     if (!records || !scratch || !scratch_deltas) return;
-    if (kind == kRecordGap && !counters_changed()) return;
     uint8_t header[4] = {kind, flags, kRecordVersion, 0};
     uint32_t touched_images = 0;
     record_length = 0;
@@ -208,22 +227,14 @@ static void write_record(uint8_t kind, uint8_t flags, const char *module, const 
     size_t count_offset = record_length;
     ok = ok && append(&touched_images, sizeof touched_images);
     for (unsigned i = 0; ok && i < images_count; i++) {
-        size_t words = images[i].counters_size / sizeof(uint64_t);
-        const uint64_t *c = images[i].counters;
-        const uint64_t *s = images[i].snapshot;
-        uint32_t count = 0;
-        for (size_t w = 0; w < words; w++) {
-            if (c[w] != s[w]) {
-                scratch[count] = (uint32_t)w;
-                scratch_deltas[count++] = c[w] - s[w];
-            }
-        }
+        uint32_t count = diff_and_advance(&images[i]);
         if (count == 0) continue;
         uint32_t index = i;
         ok = append(&index, sizeof index) && append(&count, sizeof count)
             && append(scratch, count * sizeof(uint32_t)) && append(scratch_deltas, count * sizeof(uint64_t));
         touched_images++;
     }
+    if (ok && kind == kRecordGap && touched_images == 0) return;
     if (ok) {
         memcpy(record_buffer + count_offset, &touched_images, sizeof touched_images);
         ok = fwrite(record_buffer, 1, record_length, records) == record_length && fflush(records) == 0;
@@ -242,7 +253,6 @@ static void scope_begin(const char *module, const char *suite, const char *name)
         discover_images();
         if (active_scopes == 0) {
             write_record(kRecordGap, 0, module, suite, "");
-            take_snapshot();
         } else {
             scopes_overlapped = true;
         }
@@ -257,7 +267,6 @@ static void scope_end(const char *module, const char *suite, const char *name) {
         write_record(kRecordSwiftTesting, scopes_overlapped ? kFlagOverlapped : 0, module, suite, name);
         active_scopes--;
         if (active_scopes == 0) scopes_overlapped = false;
-        take_snapshot();
     }
     pthread_mutex_unlock(&lock);
 }
@@ -647,7 +656,6 @@ static void skip_listed_tests(void) {
     split_xctest_name([testCase name], &suite, &method);
     pthread_mutex_lock(&lock);
     write_record(kRecordXCTest, 0, bundle_name, suite.UTF8String, method.UTF8String);
-    take_snapshot();
     pthread_mutex_unlock(&lock);
     [self setScopeSuite:suite test:nil];
 }
@@ -672,7 +680,6 @@ static void skip_listed_tests(void) {
 - (void)gapForSuite:(NSString *)suite {
     pthread_mutex_lock(&lock);
     write_record(kRecordGap, 0, bundle_name, suite.UTF8String ?: "", "");
-    take_snapshot();
     pthread_mutex_unlock(&lock);
 }
 
