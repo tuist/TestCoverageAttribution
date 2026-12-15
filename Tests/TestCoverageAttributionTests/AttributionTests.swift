@@ -110,9 +110,7 @@ struct AttributionTests {
     }
 
     /// Two tests that run at the same time are both marked overlapped, including the one that
-    /// ends last, whose record would otherwise miss what it ran before the other ended. The fixture's
-    /// tests wait for each other, so they only run at the same time once the trait's queue lets the
-    /// one waiting past the one running, rather than hanging.
+    /// ends last, whose record would otherwise miss what it ran before the other ended.
     @Test func marksEveryOverlappingTestAsOverlapped() throws {
         let records = try runFixture(.swiftPM, attributing: true, fixture: "Concurrency", filter: "OverlapTests")
         let tests = records.filter { $0.kind == .swiftTesting && $0.suite == "OverlapTests" }
