@@ -231,7 +231,9 @@ static void write_record(uint8_t kind, uint8_t flags, const char *module, const 
     if (!ok) stop_recording();
 }
 
-// Swift Testing runs tests concurrently unless the scheme or the suite serializes them. Scopes
+// Swift Testing runs tests concurrently unless the scheme or the suite serializes them. The trait
+// runs the tests it scopes one at a time while recording, but it lets a test past one that holds
+// its queue too long, and other copies of the trait or direct calls don't queue at all. Scopes
 // that run at the same time share one snapshot, so each holds the others' work and misses its
 // own from before the last one ended: once a scope starts while another is active, every scope
 // that ends until none is active is marked overlapped, and whoever reads the records leaves it
@@ -403,6 +405,10 @@ static const scope_functions *process_owner(void) {
 static const scope_functions *owner(void) {
     if (records) return &own_functions;
     return process_owner();
+}
+
+bool test_coverage_attribution_is_recording(void) {
+    return owner() != NULL;
 }
 
 void test_coverage_attribution_scope_begin(const char *module, const char *suite, const char *name) {

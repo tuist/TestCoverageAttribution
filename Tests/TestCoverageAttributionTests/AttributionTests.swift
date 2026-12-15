@@ -55,8 +55,9 @@ struct AttributionTests {
         #expect(try runFixture(.swiftPM, attributing: false).isEmpty)
     }
 
-    /// Recording never resets or writes the counters: SwiftPM's coverage report is the same, byte for
-    /// byte, with attribution on and off.
+    /// Recording never resets or writes the counters: SwiftPM's coverage report of the fixture's code
+    /// is the same, count for count, with attribution on and off. The package's own code is left
+    /// out, since the trait queues tests only while recording.
     @Test func leavesTheCoverageReportUnchanged() throws {
         _ = try runFixture(.swiftPM, attributing: false)
         let report = try swiftPMCoverageReport()
@@ -109,7 +110,9 @@ struct AttributionTests {
     }
 
     /// Two tests that run at the same time are both marked overlapped, including the one that
-    /// ends last, whose record would otherwise miss what it ran before the other ended.
+    /// ends last, whose record would otherwise miss what it ran before the other ended. The fixture's
+    /// tests wait for each other, so they only run at the same time once the trait's queue lets the
+    /// one waiting past the one running, rather than hanging.
     @Test func marksEveryOverlappingTestAsOverlapped() throws {
         let records = try runFixture(.swiftPM, attributing: true, fixture: "Concurrency", filter: "OverlapTests")
         let tests = records.filter { $0.kind == .swiftTesting && $0.suite == "OverlapTests" }
@@ -325,8 +328,9 @@ struct AttributionTests {
 }
 
 extension AttributionTests {
-    /// The coverage report of the last SwiftPM run of `Fixtures/Example`.
-    private func swiftPMCoverageReport() throws -> Data {
+    /// The files and functions of the coverage report of the last SwiftPM run of `Fixtures/Example`,
+    /// without the package's own sources.
+    private func swiftPMCoverageReport() throws -> [NSDictionary] {
         let output = try Self.execute(
             URL(filePath: "/usr/bin/xcrun"),
             [
@@ -337,6 +341,13 @@ extension AttributionTests {
             environment: Self.cleanEnvironment,
         )
         let path = try #require(output.split(separator: "\n").last.map(String.init))
-        return try Data(contentsOf: URL(filePath: path))
+        let report = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(filePath: path))) as? [String: Any]
+        let data = try #require((report?["data"] as? [[String: Any]])?.first)
+        let sources = Self.packageRoot.appending(path: "Sources").path()
+        let files = (data["files"] as? [NSDictionary] ?? []).filter { !($0["filename"] as? String ?? "").hasPrefix(sources) }
+        let functions = (data["functions"] as? [NSDictionary] ?? []).filter {
+            !($0["filenames"] as? [String] ?? []).contains { $0.hasPrefix(sources) }
+        }
+        return files + functions
     }
 }

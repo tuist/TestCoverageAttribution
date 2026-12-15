@@ -15,6 +15,10 @@ void test_coverage_attribution_scope_begin(const char *module, const char *suite
 /// Ends the scope `test_coverage_attribution_scope_begin` started and records it.
 void test_coverage_attribution_scope_end(const char *module, const char *suite, const char *name);
 
+/// Whether the process collects attribution: it was given `TEST_COVERAGE_ATTRIBUTION_DIR` and the
+/// copy of the library that records for it could start writing there.
+bool test_coverage_attribution_is_recording(void);
+
 /// Whether the skip list (`TEST_COVERAGE_ATTRIBUTION_SKIP_FILE`) names the test, matched the way
 /// XCTest tests are.
 bool test_coverage_attribution_is_skipped(const char *module, const char *suite, const char *name);
