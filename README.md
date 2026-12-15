@@ -55,11 +55,11 @@ struct DiscountTests {
 }
 ```
 
-Swift Testing runs tests in parallel within a process by default, and the counters can't tell tests that run at the same time apart: their records are marked overlapped, and a reader should give them no evidence. So while the process records, the trait runs the test cases it scopes one at a time, across every suite with the trait and in the order they start, without blocking a thread; parameterized tests wait once per argument. Runs that don't record, XCTest tests and suites without the trait keep running in parallel, so nothing needs to turn parallelization off.
+Swift Testing runs tests in parallel within a process by default, and the counters can't tell tests that run at the same time apart: their records are marked overlapped, and a reader should give them no evidence. So while the process records, the suites with the trait run one at a time, in the order they start, and each runs its tests, nested suites and parameterized cases one at a time, as `.serialized` does. Runs that don't record, XCTest tests and suites without the trait keep running in parallel, so nothing needs to turn parallelization off.
 
-- **Tests without the trait** still run alongside a scoped test, and the code they run is attributed to it too: its evidence names more code than it ran, never less. Add the trait to every suite, or run the target serially, to avoid it.
-- **Tests that wait for each other.** The queue works like Swift Testing's own when parallelization is off or `SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH` is `1`: it has no timeout of its own, so a scoped test that waits for another scoped test to do something waits behind it until a time limit (`.timeLimit`, `--maximum-test-time-limit` or `--default-test-time-limit`) cancels it, as it would in a serial run. A test cancelled while it waits stops without running once its turn comes. The time a test waits counts toward its time limit and its reported duration.
-- **Listed tests** the skip list cancels don't wait for their turn.
+- **Test timing is unchanged.** A test only starts once it can run: a suite waits for its turn before Swift Testing starts any of its tests, so every test's reported duration and time limit are what they'd be in a serial run. Only the reported duration of a suite that waited includes the time it waited for the others.
+- **Tests outside suites with the trait** still run alongside a scoped test, and the code they run is attributed to it too: its evidence names more code than it ran, never less. Add the trait to every suite, or run the target serially, to avoid it. A test function with the trait outside any suite that has it doesn't wait, so it can overlap others and get no evidence.
+- **Tests that wait for each other.** The queue works like Swift Testing's own when `SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH` limits it to `1`: it has no timeout of its own, so a scoped test that waits for a test in another suite with the trait waits until a time limit (`.timeLimit`, `--maximum-test-time-limit` or `--default-test-time-limit`) ends it, as it would in a serial run.
 
 ## When it records
 

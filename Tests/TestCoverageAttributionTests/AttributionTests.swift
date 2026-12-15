@@ -157,7 +157,7 @@ struct AttributionTests {
 
     /// Runs one of the packages under `Fixtures`; with SwiftPM, only the tests `filter` matches.
     /// `skipList` is the skip file's contents. `inspect` gets the output directory before it is
-    /// removed.
+    /// removed, and `standardOutput` what the run wrote to standard output.
     /// `Concurrency` is a package of its own: Swift Testing runs suites in parallel across the
     /// process, so its tests would overlap the others.
     func runFixture(
@@ -167,6 +167,7 @@ struct AttributionTests {
         filter: String? = nil,
         skipList: String? = nil,
         inspect: (URL) throws -> Void = { _ in },
+        standardOutput: (String) throws -> Void = { _ in },
     ) throws -> [Record] {
         let scratch = FileManager.default.temporaryDirectory.appending(path: "TestCoverageAttribution-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: scratch) }
@@ -198,7 +199,7 @@ struct AttributionTests {
                 "-derivedDataPath", build.appending(path: "xcode").path(), "-enableCodeCoverage", "YES", "-quiet",
             ]
         }
-        try Self.execute(URL(filePath: "/usr/bin/xcrun"), arguments, environment: environment, directory: fixture)
+        try standardOutput(Self.execute(URL(filePath: "/usr/bin/xcrun"), arguments, environment: environment, directory: fixture))
         try inspect(output)
         return try Record.all(in: output)
     }

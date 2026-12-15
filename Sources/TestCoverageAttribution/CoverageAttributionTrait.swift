@@ -10,16 +10,28 @@ import Testing
 ///
 /// The trait has to be added to every suite. Swift Testing runs tests in parallel within a process
 /// by default, and tests that overlap get no evidence, so while the process records attribution
-/// the trait runs the test cases it scopes one at a time, in the order they start. Without
-/// recording it changes nothing about how tests run. Tests without the trait still run alongside
-/// a scoped one, and the code they run is attributed to it as well.
+/// the suites with the trait run one at a time, and each runs its tests one at a time, as
+/// `.serialized` does. A test only starts once it can run, so its duration and time limit are what
+/// they'd be in a serial run; the time a suite waits for the others counts toward the suite's own
+/// duration. Without recording it changes nothing about how tests run. Tests outside suites with
+/// the trait still run alongside a scoped one, and the code they run is attributed to it as well.
 public struct CoverageAttributionTrait: TestTrait, SuiteTrait, TestScoping {
     /// Whether a scope is already open around the running test case: a test in a suite nested in
     /// another that has the trait gets it once from each, and two scopes would mark it overlapped.
     @TaskLocal private static var isInScope = false
 
+    /// Whether the running suite is nested in one that holds the queue.
+    @TaskLocal private static var holdsQueue = false
+
     public var isRecursive: Bool {
         true
+    }
+
+    /// Every suite and test case. Swift Testing scopes a recursive trait only around test cases by
+    /// default, but a suite is where tests can wait their turn before Swift Testing starts timing
+    /// them.
+    public func scopeProvider(for test: Test, testCase: Test.Case?) -> Self? {
+        test.isSuite || testCase != nil ? self : nil
     }
 
     public func provideScope(
@@ -28,6 +40,20 @@ public struct CoverageAttributionTrait: TestTrait, SuiteTrait, TestScoping {
         performing function: @Sendable () async throws -> Void,
     ) async throws {
         #if canImport(TestCoverageAttributionObserver)
+            if test.isSuite {
+                guard test_coverage_attribution_is_recording(), !Self.holdsQueue else {
+                    try await function()
+                    return
+                }
+                try await scopeQueue.run {
+                    try await Self.$holdsQueue.withValue(true) {
+                        // Runs the suite's tests and nested suites one at a time, each starting
+                        // once the one before has ended, before Swift Testing times it.
+                        try await ParallelizationTrait.serialized.provideScope(for: test, testCase: nil, performing: function)
+                    }
+                }
+                return
+            }
             guard testCase != nil, !Self.isInScope else {
                 try await function()
                 return
@@ -51,18 +77,10 @@ public struct CoverageAttributionTrait: TestTrait, SuiteTrait, TestScoping {
                     try Test.cancel("Listed in TEST_COVERAGE_ATTRIBUTION_SKIP_FILE", sourceLocation: test.sourceLocation)
                 #endif
             }
-            @Sendable func scoped() async throws {
-                test_coverage_attribution_scope_begin(module, suite, name)
-                defer { test_coverage_attribution_scope_end(module, suite, name) }
-                try await Self.$isInScope.withValue(true) {
-                    try await function()
-                }
-            }
-            // Queued after cancelling, so a listed test doesn't wait for its turn to be skipped.
-            if test_coverage_attribution_is_recording() {
-                try await scopeQueue.run { try await scoped() }
-            } else {
-                try await scoped()
+            test_coverage_attribution_scope_begin(module, suite, name)
+            defer { test_coverage_attribution_scope_end(module, suite, name) }
+            try await Self.$isInScope.withValue(true) {
+                try await function()
             }
         #else
             try await function()
@@ -77,21 +95,15 @@ extension Trait where Self == CoverageAttributionTrait {
     }
 }
 
-/// The queue the trait runs scoped test cases through while recording.
+/// The queue the suites with the trait run through while recording.
 private let scopeQueue = ScopeQueue<Void>()
 
-/// Runs one scoped test case at a time, in the order they arrive, without blocking a thread. It
-/// works like the queue Swift Testing runs test cases through when parallelization is off or
-/// `SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH` limits it, with a width of 1:
-///
-/// - It has no timeout of its own. A test case that waits for another scoped test case to do
-///   something waits forever behind it, as it would with parallelization off, until a time limit
-///   (`.timeLimit`, or `--maximum-test-time-limit`/`--default-test-time-limit`) cancels one of them.
-/// - Waiting ignores cancellation. A test case cancelled while it waits, such as by its time limit,
-///   stops once its turn comes, without running, as Swift Testing stops a test case it cancelled
-///   before it started.
-/// - Unlike Swift Testing's queue, it runs inside the test case: the time a test case waits counts
-///   toward its time limit and the duration Swift Testing reports for it.
+/// Runs one suite at a time, in the order they arrive, without blocking a thread. It works like
+/// the queue Swift Testing runs test cases through when `SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH`
+/// limits parallelization, with a width of 1: it has no timeout of its own, and waiting ignores
+/// cancellation, so a suite cancelled while it waits stops without running once its turn comes. A
+/// test that waits for a test in another suite with the trait waits until its time limit ends it,
+/// as it would in a serial run.
 ///
 /// The generic parameter is unused: as with Swift Testing's `Serializer`, it keeps two copies of
 /// the library in one process from defining the same Objective-C class.
