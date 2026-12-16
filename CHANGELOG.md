@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-16
+### Details
+#### Bug Fixes
+- Keep test durations unchanged while serializing scoped tests by @esnunes in [#46](https://github.com/tuist/TestCoverageAttribution/pull/46)
+
+#### Features
+- Queue scoped tests the way Swift Testing's serializer does by @esnunes
+- Run scoped Swift Testing tests one at a time while recording by @esnunes
+
 ## [0.5.5] - 2026-12-15
 ### Details
 #### Performance
@@ -127,6 +136,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## New Contributors
 * @esnunes made their first contribution
 * @renovate[bot] made their first contribution in [#17](https://github.com/tuist/TestCoverageAttribution/pull/17)
+[0.6.0]: https://github.com/tuist/TestCoverageAttribution/compare/0.5.5..0.6.0
 [0.5.5]: https://github.com/tuist/TestCoverageAttribution/compare/0.5.4..0.5.5
 [0.5.4]: https://github.com/tuist/TestCoverageAttribution/compare/0.5.3..0.5.4
 [0.5.3]: https://github.com/tuist/TestCoverageAttribution/compare/0.5.2..0.5.3
