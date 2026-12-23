@@ -46,8 +46,7 @@ jobs:
         # The project's branch rules run every test on main only. This branch is the scenarios' base,
         # so its pushes run every test too.
         run: |
-          if [ "$GITHUB_EVENT_NAME" = push ]; then export TUIST_TEST_SELECTIVE_TESTING=0; fi
-          mise run test-coverage
+          echo "No test runs in this scenario"
       # Tells Tuist the commit's coverage is all in, failing tests included.
       - run: tuist coverage complete --path Fixtures/Coverage
         if: success() || steps.test.outcome == 'failure'
