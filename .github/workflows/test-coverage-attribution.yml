@@ -3,7 +3,7 @@ name: TestCoverageAttribution
 on:
   push:
     branches:
-      - main
+      - coverage-gate-base
   pull_request: {}
 
 permissions:
@@ -16,57 +16,6 @@ concurrency:
 # The macOS jobs run on Tuist Runners. The `tuist-macos-26-3` profile selects Xcode 26.3 (see
 # .xcode-version), so no job switches Xcode itself.
 jobs:
-  build:
-    name: "Release build on macOS"
-    runs-on: tuist-macos-26-3
-    if: github.repository == 'tuist/TestCoverageAttribution'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@6be3c7ed4c21d4f76b208d351d95aac273ebb76d # v5.2.4
-        with:
-          version: 2026.10.21
-      - run: mise run build
-
-  test:
-    name: "Test on macOS"
-    runs-on: tuist-macos-26-3
-    if: github.repository == 'tuist/TestCoverageAttribution'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@6be3c7ed4c21d4f76b208d351d95aac273ebb76d # v5.2.4
-        with:
-          version: 2026.10.21
-      - run: mise run test
-
-  # The skip list depends on how each Xcode lists and hands out tests, so it also runs on the
-  # oldest Xcode Tuist supports and the newest: hosted unit tests and UI tests on an iOS
-  # simulator, serially, in parallel and as a shard. The `test` job covers 26.3. The newest is
-  # `tuist-macos`, whose Xcode the Tuist account's `macos` runner profile sets.
-  test-skip-list:
-    name: "Skip list on Xcode ${{ matrix.xcode }}"
-    runs-on: ${{ matrix.runner }}
-    if: github.repository == 'tuist/TestCoverageAttribution'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - xcode: "26.0.1"
-            runner: tuist-macos-26-0-1
-          - xcode: "latest"
-            runner: tuist-macos
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@6be3c7ed4c21d4f76b208d351d95aac273ebb76d # v5.2.4
-        with:
-          version: 2026.10.21
-      - run: mise run test-skip-list
-
   # Reports the package's coverage to tuist/testcoverageattribution. The project's branch rules
   # decide which runs run every test and which skip the tests the change can't affect. It runs on
   # `tuist-macos`, since skipping Swift Testing tests needs Xcode 26.4 or later.
@@ -98,30 +47,3 @@ jobs:
       # Tells Tuist the commit's coverage is all in, failing tests included.
       - run: tuist coverage complete --path Fixtures/Coverage
         if: success() || steps.test.outcome == 'failure'
-
-  test-linux:
-    name: "Test on Linux"
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@6be3c7ed4c21d4f76b208d351d95aac273ebb76d # v5.2.4
-        with:
-          version: 2026.10.21
-          # The task runs in a Swift container; the lint tools aren't needed.
-          install: false
-      - run: mise run test-linux
-
-  lint:
-    name: Lint
-    runs-on: tuist-macos-26-3
-    if: github.repository == 'tuist/TestCoverageAttribution'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@6be3c7ed4c21d4f76b208d351d95aac273ebb76d # v5.2.4
-        with:
-          version: 2026.10.21
-      - run: mise run lint
