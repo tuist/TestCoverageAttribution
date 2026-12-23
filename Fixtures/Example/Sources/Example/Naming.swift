@@ -36,6 +36,9 @@ public enum Naming {
         if value == 11 {
             return "eleven"
         }
+        if value == 12 {
+            return "twelve"
+        }
         return "many"
     }
 }
