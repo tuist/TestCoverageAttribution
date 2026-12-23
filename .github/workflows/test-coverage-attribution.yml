@@ -48,6 +48,3 @@ jobs:
         run: |
           if [ "$GITHUB_EVENT_NAME" = push ]; then export TUIST_TEST_SELECTIVE_TESTING=0; fi
           mise run test-coverage
-      # Tells Tuist the commit's coverage is all in, failing tests included.
-      - run: tuist coverage complete --path Fixtures/Coverage
-        if: success() || steps.test.outcome == 'failure'
