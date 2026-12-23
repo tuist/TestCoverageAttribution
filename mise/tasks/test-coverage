@@ -1,0 +1,9 @@
+#!/bin/bash
+#MISE description="Test the fixture packages through Tuist, which reports their coverage and skips the tests a change can't affect"
+set -euo pipefail
+
+cd "$MISE_PROJECT_ROOT/Fixtures/Example"
+tuist xcodebuild test \
+  -scheme Example-Package \
+  -destination "platform=macOS,arch=arm64" \
+  -enableCodeCoverage YES

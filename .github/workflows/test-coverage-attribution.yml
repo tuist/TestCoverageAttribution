@@ -67,6 +67,38 @@ jobs:
           version: 2026.10.21
       - run: mise run test-skip-list
 
+  # Reports the fixtures' coverage to tuist/testcoverageattribution. The project's branch rules
+  # decide which runs run every test and which skip the tests the change can't affect. It runs on
+  # `tuist-macos`, since skipping Swift Testing tests needs Xcode 26.4 or later.
+  coverage:
+    name: "Coverage on macOS"
+    runs-on: tuist-macos
+    # A fork's pull request can't authenticate with Tuist.
+    if: |
+      github.repository == 'tuist/TestCoverageAttribution' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork != true)
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      # Coverage-based selection needs a newer Tuist than the one mise.toml pins for the UI test
+      # fixture.
+      MISE_TUIST_VERSION: "4.221.0-rc.7"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@6be3c7ed4c21d4f76b208d351d95aac273ebb76d # v5.2.4
+        with:
+          version: 2026.10.21
+          install_args: tuist
+      - run: tuist auth login
+      - id: test
+        run: mise run test-coverage
+      # Tells Tuist the commit's coverage is all in, failing tests included.
+      - run: tuist coverage complete
+        if: success() || steps.test.outcome == 'failure'
+
   test-linux:
     name: "Test on Linux"
     runs-on: ubuntu-latest
