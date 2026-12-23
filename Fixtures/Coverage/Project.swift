@@ -15,6 +15,8 @@ let project = Project(
             name: "TestCoverageAttribution",
             sources: "../../Sources/TestCoverageAttribution/**",
             dependencies: [.target(name: "TestCoverageAttributionObserver")],
+            // It imports Swift Testing, which Xcode only finds for test targets otherwise.
+            settings: .settings(base: ["ENABLE_TESTING_SEARCH_PATHS": "YES"]),
         ),
         .framework(name: "Example", sources: "../Example/Sources/Example/**"),
         .tests(name: "ExampleTests"),
@@ -28,6 +30,7 @@ extension Target {
         sources: SourceFilesList,
         headers: Headers? = nil,
         dependencies: [TargetDependency] = [],
+        settings: Settings? = nil,
     ) -> Target {
         .target(
             name: name,
@@ -38,6 +41,7 @@ extension Target {
             sources: sources,
             headers: headers,
             dependencies: dependencies,
+            settings: settings,
         )
     }
 

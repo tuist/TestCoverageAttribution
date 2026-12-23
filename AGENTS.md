@@ -9,6 +9,7 @@ A Swift package that test targets link to record which coverage counters each te
   - `Fixtures/Example` - with SwiftPM, xcodebuild on macOS and xcodebuild on an iOS simulator.
   - `Fixtures/Concurrency` - the overlapping, nested-trait and failure cases, in a package of their own since Swift Testing runs suites in parallel across the process.
   - `Fixtures/StaticArchive` - links the observer from a static archive, with and without `-ObjC`, into a bundle with a Swift and an Objective-C test class.
+  - `Fixtures/Coverage` - a Tuist project with the package's sources and `Example` as frameworks, which `mise run test-coverage` tests to report their coverage to `tuist/testcoverageattribution` and select tests. In a Swift package they'd be linked into the test bundles and count as test code.
   - `Fixtures/UITests` - an app, its UI tests and its hosted unit tests. It's a Tuist project (`Project.swift`), because a UI test needs an app target and SwiftPM can't build apps; `Launches.swift` reads `launches.tsv`, and `SkipListTests.swift` runs the `SkipList` scheme serially, in parallel and as a shard and reads the result bundle.
 
 ## Rules
@@ -21,4 +22,4 @@ A Swift package that test targets link to record which coverage counters each te
 - No `unsafeFlags` in `Package.swift`: they make the package unusable as a versioned dependency.
 
 ## Commands
-- `mise run build`, `mise run test`, `mise run lint` (`--fix`).
+- `mise run build`, `mise run test`, `mise run test-coverage`, `mise run lint` (`--fix`).
