@@ -67,7 +67,7 @@ jobs:
           version: 2026.10.21
       - run: mise run test-skip-list
 
-  # Reports the fixtures' coverage to tuist/testcoverageattribution. The project's branch rules
+  # Reports the package's coverage to tuist/testcoverageattribution. The project's branch rules
   # decide which runs run every test and which skip the tests the change can't affect. It runs on
   # `tuist-macos`, since skipping Swift Testing tests needs Xcode 26.4 or later.
   coverage:
@@ -96,7 +96,7 @@ jobs:
       - id: test
         run: mise run test-coverage
       # Tells Tuist the commit's coverage is all in, failing tests included.
-      - run: tuist coverage complete
+      - run: tuist coverage complete --path Fixtures/Coverage
         if: success() || steps.test.outcome == 'failure'
 
   test-linux:
