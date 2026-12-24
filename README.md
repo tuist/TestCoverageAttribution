@@ -198,3 +198,5 @@ mise run lint
 TestCoverageAttribution is released under the MIT license. See [LICENSE](LICENSE).
 
 Documentation-only push to rerun the coverage gate (#49).
+
+Second documentation-only push to rerun the coverage gate (#49).
