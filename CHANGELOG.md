@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.2] - 2026-12-25
+### Details
+#### Miscellaneous Tasks
+- Fix the order of the coverage options by @ampagent
+- Record per-test coverage on every run by @ampagent
+- Measure the package's own code by @ampagent
+- Report coverage and select tests with Tuist by @ampagent
+
 ## [0.6.1] - 2026-12-23
 ### Details
 #### Miscellaneous Tasks
@@ -141,6 +149,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## New Contributors
 * @esnunes made their first contribution
 * @renovate[bot] made their first contribution in [#17](https://github.com/tuist/TestCoverageAttribution/pull/17)
+[0.6.2]: https://github.com/tuist/TestCoverageAttribution/compare/0.6.1..0.6.2
 [0.6.1]: https://github.com/tuist/TestCoverageAttribution/compare/0.6.0..0.6.1
 [0.6.0]: https://github.com/tuist/TestCoverageAttribution/compare/0.5.5..0.6.0
 [0.5.5]: https://github.com/tuist/TestCoverageAttribution/compare/0.5.4..0.5.5
